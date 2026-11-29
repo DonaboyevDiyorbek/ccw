@@ -3,7 +3,7 @@ import asyncio
 from pathlib import Path
 from uuid import uuid4
 from math import radians, sin, cos, asin, sqrt, isfinite
-import base64, hashlib, hmac, json, os, re, shutil, subprocess
+import base64, hashlib, hmac, json, os, re, shutil, subprocess, mimetypes
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Header, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,9 +26,11 @@ app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials
 STANDARD_REQUIRED_EVIDENCE = {"general_video", "wheel_marks", "debris", "vehicle_front", "vehicle_rear",
                               "vehicle_left", "vehicle_right", "damage_closeup", "driver_statement"}
 ROAD_BLOCK_TYPE = "Yo‘l to‘silib qolgan"
+ONE_CAR_TYPE = "1 mashinali YTH"
+ONE_CAR_REQUIRED_EVIDENCE = {"single_car_photo", "single_car_video"}
 MULTI_CAR_TYPE = "2 yoki undan ko‘p mashina to‘qnashuvi"
 ROAD_BLOCK_REQUIRED_EVIDENCE = {"road_block_photo"}
-REQUIRED_EVIDENCE = STANDARD_REQUIRED_EVIDENCE | ROAD_BLOCK_REQUIRED_EVIDENCE
+REQUIRED_EVIDENCE = STANDARD_REQUIRED_EVIDENCE | ROAD_BLOCK_REQUIRED_EVIDENCE | ONE_CAR_REQUIRED_EVIDENCE
 ALLOWED_KINDS = REQUIRED_EVIDENCE
 
 
@@ -304,15 +306,22 @@ async def upload_evidence(incident_id: str, file: UploadFile = File(...), kind: 
                 raise HTTPException(409, "Yo‘l to‘silib qolgan holat uchun bitta rasm allaqachon saqlangan")
         if incident_row["incident_type"] == MULTI_CAR_TYPE and kind not in STANDARD_REQUIRED_EVIDENCE:
             raise HTTPException(422, "Ko‘p avtomobilli YTH uchun belgilangan foto/video dalillarini yuklang")
-        if incident_row["incident_type"] not in {ROAD_BLOCK_TYPE, MULTI_CAR_TYPE}:
+        if incident_row["incident_type"] == ONE_CAR_TYPE:
+            if kind not in ONE_CAR_REQUIRED_EVIDENCE:
+                raise HTTPException(422, "Bir avtomobilli YTH uchun bitta surat va bitta video yuklang")
+            existing = con.execute("SELECT 1 FROM evidence WHERE incident_id=? AND kind=? LIMIT 1", (incident_id, kind)).fetchone()
+            if existing:
+                raise HTTPException(409, "Bu turdagi dalil allaqachon yuklangan")
+        if incident_row["incident_type"] not in {ROAD_BLOCK_TYPE, MULTI_CAR_TYPE, ONE_CAR_TYPE}:
             raise HTTPException(422, "Bu hodisa turida dalil yuklash talab qilinmaydi")
     suffix = Path(file.filename or "evidence.bin").suffix.lower()
     allowed = {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".m4v", ".webm", ".3gp"}
     if suffix not in allowed: raise HTTPException(415, "Faqat JPG, PNG, WEBP, MP4, MOV, WEBM yoki 3GP fayl qabul qilinadi")
-    if kind == "road_block_photo" and suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
-        raise HTTPException(422, "Yo‘l to‘silib qolgan holatda faqat rasm yuklang")
-    if kind in {"general_video", "driver_statement"} and suffix not in {".mp4", ".mov", ".m4v", ".webm", ".3gp"}: raise HTTPException(422, "Bu dalil turi uchun video yuklang")
-    if kind != "general_video" and suffix in {".mp4", ".mov", ".m4v", ".webm", ".3gp"} and kind != "driver_statement":
+    if kind in {"road_block_photo", "single_car_photo"} and suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+        raise HTTPException(422, "Bu dalil turi uchun faqat surat yuklang")
+    if kind in {"general_video", "driver_statement", "single_car_video"} and suffix not in {".mp4", ".mov", ".m4v", ".webm", ".3gp"}:
+        raise HTTPException(422, "Bu dalil turi uchun video yuklang")
+    if kind not in {"general_video", "driver_statement", "single_car_video"} and suffix in {".mp4", ".mov", ".m4v", ".webm", ".3gp"}:
         raise HTTPException(422, "Bu dalil turi uchun surat yuklang")
     safe = Path(file.filename or "evidence.bin").name.replace(" ", "_")[:180]
     target_dir = EVIDENCE_DIR / incident_id
@@ -348,6 +357,57 @@ async def upload_evidence(incident_id: str, file: UploadFile = File(...), kind: 
         await file.close()
     return {"id": evidence_id, "filename": safe, "kind": kind, "bytes": size,
             "duration_seconds": duration_seconds, "sha256": digest.hexdigest(), "saved": True}
+
+@app.get("/api/incidents/{incident_id}/public")
+def public_incident(incident_id: str):
+    # Public one-car incident evidence is intentionally visible to all app users.
+    with connect() as con:
+        inc = con.execute(
+            "SELECT id,incident_type,created_at,status,latitude,longitude FROM incidents WHERE id=?",
+            (incident_id,),
+        ).fetchone()
+        if not inc or inc["incident_type"] != ONE_CAR_TYPE:
+            raise HTTPException(404, "Ommaviy ko‘rish uchun hodisa topilmadi")
+        rows = con.execute(
+            "SELECT id,kind,created_at,stored_path FROM evidence WHERE incident_id=? ORDER BY id",
+            (incident_id,),
+        ).fetchall()
+    media = []
+    for row in rows:
+        path = Path(row["stored_path"]).resolve()
+        if not path.is_relative_to(EVIDENCE_DIR.resolve()) or not path.is_file():
+            continue
+        media_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        media.append({
+            "id": row["id"], "kind": row["kind"], "created_at": row["created_at"],
+            "media_type": media_type, "url": f"/api/evidence/public/{row['id']}",
+        })
+    return {
+        "incident": {
+            "id": inc["id"], "incident_type": inc["incident_type"],
+            "created_at": inc["created_at"], "status": inc["status"],
+            "latitude": round(inc["latitude"], 3) if inc["latitude"] is not None else None,
+            "longitude": round(inc["longitude"], 3) if inc["longitude"] is not None else None,
+        },
+        "evidence": media,
+    }
+
+
+@app.get("/api/evidence/public/{evidence_id}")
+def public_evidence(evidence_id: int):
+    with connect() as con:
+        row = con.execute(
+            "SELECT e.stored_path,e.filename,i.incident_type FROM evidence e "
+            "JOIN incidents i ON i.id=e.incident_id WHERE e.id=?",
+            (evidence_id,),
+        ).fetchone()
+    if not row or row["incident_type"] != ONE_CAR_TYPE:
+        raise HTTPException(404, "Ommaviy dalil topilmadi")
+    path = Path(row["stored_path"]).resolve()
+    if not path.is_relative_to(EVIDENCE_DIR.resolve()) or not path.is_file():
+        raise HTTPException(404, "Fayl topilmadi")
+    return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+
 
 @app.post("/api/incidents/{incident_id}/participants")
 def add_participant(incident_id: str, payload: ParticipantCreate, authorization: str | None = Header(default=None)):
