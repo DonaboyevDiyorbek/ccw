@@ -61,8 +61,24 @@ def current_user(authorization: str | None) -> str:
         raise HTTPException(401, "Sessiya yaroqsiz yoki muddati tugagan. Qayta ro‘yxatdan o‘ting")
 
 def require_admin(token: str | None):
-    if not ADMIN_TOKEN or not token or not hmac.compare_digest(ADMIN_TOKEN.encode("utf-8"), token.encode("utf-8")):
+    if not token:
         raise HTTPException(401, "Admin token noto‘g‘ri")
+    if ADMIN_TOKEN and hmac.compare_digest(ADMIN_TOKEN.encode("utf-8"), token.encode("utf-8")):
+        return
+    # Telegram bot bergan, 10 daqiqalik imzolangan admin havolasi.
+    try:
+        payload, signature = token.split(".", 1)
+        expected = _b64(hmac.new(AUTH_SECRET.encode(), payload.encode(), hashlib.sha256).digest())
+        if not hmac.compare_digest(expected, signature):
+            raise ValueError("signature")
+        data = json.loads(_unb64(payload))
+        if data.get("typ") != "admin" or int(data.get("exp", 0)) < int(now().timestamp()):
+            raise ValueError("expired")
+        if not str(data.get("sub", "")).isdigit():
+            raise ValueError("subject")
+        return
+    except Exception:
+        raise HTTPException(401, "Admin token noto‘g‘ri yoki Telegram admin havolasi muddati tugagan")
 
 def owned_incident(con, incident_id: str, user_id: str):
     row = con.execute("SELECT * FROM incidents WHERE id=?", (incident_id,)).fetchone()
