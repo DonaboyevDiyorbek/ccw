@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from .db import connect, init_db
-from .config import (EVIDENCE_DIR, MAX_UPLOAD_MB, BOT_TOKEN, PUBLIC_BASE_URL,
+from .config import (EVIDENCE_DIR, MAX_UPLOAD_MB, BOT_TOKEN, WEBAPP_URL, PUBLIC_BASE_URL,
                      WEBHOOK_SECRET, WEBHOOK_PATH, AUTH_SECRET, ADMIN_TOKEN, CORS_ORIGINS,
                      SESSION_TTL_DAYS, FRONTEND_DIR)
 from .bot import create_dispatcher
