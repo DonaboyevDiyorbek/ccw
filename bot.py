@@ -8,8 +8,8 @@ import time
 from aiogram import Dispatcher, F
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
-    Message, KeyboardButton, ReplyKeyboardMarkup, WebAppInfo,
-    InlineKeyboardButton, InlineKeyboardMarkup,
+    Message, WebAppInfo, InlineKeyboardButton, InlineKeyboardMarkup,
+    CallbackQuery, ReplyKeyboardRemove,
 )
 from .config import WEBAPP_URL, PUBLIC_BASE_URL, ADMIN_TOKEN, AUTH_SECRET
 
@@ -32,22 +32,18 @@ def _issue_admin_ticket(telegram_user_id: int) -> str:
     return payload + "." + signature
 
 
-def _main_keyboard() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(
-                text="🚨 CLEARWAYni ochish",
-                web_app=WebAppInfo(url=WEBAPP_URL),
-            )],
-            [
-                KeyboardButton(text="ℹ️ Yordam"),
-                KeyboardButton(text="📋 Foydalanish qoidalari"),
-            ],
+def _main_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="🚨  CLEARWAY ilovasini ochish",
+            web_app=WebAppInfo(url=WEBAPP_URL),
+        )],
+        [
+            InlineKeyboardButton(text="ℹ️ Yordam", callback_data="cw_help"),
+            InlineKeyboardButton(text="📋 Qoidalar", callback_data="cw_rules"),
         ],
-        resize_keyboard=True,
-        is_persistent=True,
-        input_field_placeholder="Kerakli bo‘limni tanlang",
-    )
+        [InlineKeyboardButton(text="🔐 Admin kirishi", callback_data="cw_admin")],
+    ])
 
 
 def create_dispatcher() -> Dispatcher:
@@ -56,51 +52,78 @@ def create_dispatcher() -> Dispatcher:
     @dp.message(CommandStart())
     async def start(message: Message):
         first_name = message.from_user.first_name if message.from_user else ""
-        greeting = f"Assalomu alaykum, {first_name}!\n\n" if first_name else "Assalomu alaykum!\n\n"
+        greeting = f"Assalomu alaykum, {first_name}! 👋\n\n" if first_name else "Assalomu alaykum! 👋\n\n"
         await message.answer(
             greeting
-            + "🟢 <b>CLEARWAY</b> — yo‘l hodisalari haqida xabar berish va "
-              "ularni xaritada kuzatish platformasi.\n\n"
-            "Quyidagi menyudan kerakli bo‘limni tanlang.\n\n"
-            "⚠️ CLEARWAY favqulodda xizmatlar o‘rnini bosmaydi. Jarohat yoki "
-            "xavfli vaziyatda darhol 112 yoki tegishli xizmatlarga murojaat qiling.\n\n"
-            "🔐 Administrator: maxsus kirish uchun /admin buyrug‘ini yuboring.",
+            + "━━━━━━━━━━━━━━━━━━\n"
+            "🟢 <b>C L E A R W A Y</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "🚦 <b>Yo‘llardagi vaziyatdan xabardor bo‘ling.</b>\n"
+            "Hodisa haqida xabar yuboring va muhim ma’lumotlarni xaritada kuzating.\n\n"
+            "👇 <b>Kerakli bo‘limni tanlang:</b>\n\n"
+            "⚠️ <i>CLEARWAY favqulodda xizmatlar o‘rnini bosmaydi. "
+            "Jarohat yoki xavfli vaziyatda darhol 112 ga murojaat qiling.</i>",
             reply_markup=_main_keyboard(),
             parse_mode="HTML",
         )
 
-    @dp.message(Command("help"))
-    @dp.message(F.text == "ℹ️ Yordam")
-    async def help_message(message: Message):
-        await message.answer(
-            "ℹ️ <b>CLEARWAY yordam</b>\n\n"
-            "1. «🚨 CLEARWAYni ochish» tugmasini bosing.\n"
-            "2. Ilovada ro‘yxatdan o‘ting yoki hisobingizga kiring.\n"
-            "3. Yo‘l hodisasi haqida xabar yuborish uchun ilovadagi ko‘rsatmalarga amal qiling.\n\n"
-            "Muammo yuz bersa, botni qayta ishga tushirish uchun /start yuboring.\n"
-            "Administratorlar /admin orqali kiradi.",
+    @dp.callback_query(F.data == "cw_help")
+    async def help_callback(callback: CallbackQuery):
+        await callback.answer()
+        await callback.message.answer(
+            "ℹ️ <b>YORDAM MARKAZI</b>\n\n"
+            "1️⃣ «CLEARWAY ilovasini ochish» tugmasini bosing.\n"
+            "2️⃣ Ro‘yxatdan o‘ting yoki hisobingizga kiring.\n"
+            "3️⃣ Hodisa haqida xabar berish uchun ilovadagi ko‘rsatmalarga amal qiling.\n\n"
+            "Bot menyusiga qaytish: /start",
             reply_markup=_main_keyboard(),
             parse_mode="HTML",
         )
 
-    @dp.message(Command("rules"))
-    @dp.message(F.text == "📋 Foydalanish qoidalari")
-    async def rules_message(message: Message):
-        await message.answer(
-            "📋 <b>Foydalanish qoidalari</b>\n\n"
-            "• Faqat haqiqiy va tekshirilgan hodisalar haqida xabar bering.\n"
-            "• Soxta xabar, noto‘g‘ri manzil yoki chalg‘ituvchi media joylamang.\n"
-            "• Boshqa insonlarning shaxsiy ma’lumotlarini ruxsatsiz tarqatmang.\n"
-            "• Hodisa joyida xavfsizlikni birinchi o‘ringa qo‘ying.\n"
+    @dp.callback_query(F.data == "cw_rules")
+    async def rules_callback(callback: CallbackQuery):
+        await callback.answer()
+        await callback.message.answer(
+            "📋 <b>FOYDALANISH QOIDALARI</b>\n\n"
+            "• Faqat haqiqiy hodisalar haqida xabar bering.\n"
+            "• Soxta xabar yoki noto‘g‘ri manzil yubormang.\n"
+            "• Boshqalarning shaxsiy ma’lumotlarini ruxsatsiz tarqatmang.\n"
+            "• Hodisa joyida shaxsiy xavfsizlikni birinchi o‘ringa qo‘ying.\n"
             "• Jarohat yoki hayot uchun xavf bo‘lsa, 112 ga qo‘ng‘iroq qiling.\n\n"
             "CLEARWAY rasmiy YPX yoki favqulodda xizmatlar tizimi emas.",
             reply_markup=_main_keyboard(),
             parse_mode="HTML",
         )
 
+    @dp.callback_query(F.data == "cw_admin")
+    async def admin_callback(callback: CallbackQuery):
+        await callback.answer()
+        await admin_start(callback.message)
+
+    @dp.message(Command("help"))
+    async def help_command(message: Message):
+        await message.answer(
+            "ℹ️ <b>YORDAM MARKAZI</b>\n\n"
+            "Ilovani ochish, ro‘yxatdan o‘tish va hodisa yuborish bo‘yicha "
+            "ko‘rsatmalarni asosiy menyudan topasiz.",
+            reply_markup=_main_keyboard(),
+            parse_mode="HTML",
+        )
+
+    @dp.message(Command("rules"))
+    async def rules_command(message: Message):
+        await message.answer(
+            "📋 <b>FOYDALANISH QOIDALARI</b>\n\n"
+            "Faqat haqiqiy hodisalarni yuboring, shaxsiy ma’lumotlarni "
+            "ruxsatsiz tarqatmang va xavfli vaziyatda 112 ga qo‘ng‘iroq qiling.\n\n"
+            "CLEARWAY favqulodda xizmatlar o‘rnini bosmaydi.",
+            reply_markup=_main_keyboard(),
+            parse_mode="HTML",
+        )
+
     @dp.message(Command("menu"))
     async def menu_message(message: Message):
-        await message.answer("Asosiy menyu 👇", reply_markup=_main_keyboard())
+        await message.answer("👇 <b>CLEARWAY asosiy menyusi</b>", reply_markup=_main_keyboard(), parse_mode="HTML")
 
     @dp.message(Command("admin"))
     async def admin_start(message: Message):
@@ -112,7 +135,7 @@ def create_dispatcher() -> Dispatcher:
             return
         _pending_admin[uid] = now + 120
         await message.answer(
-            "🔐 <b>Administrator kirishi</b>\n\n"
+            "🔐 <b>ADMINISTRATOR KIRISHI</b>\n\n"
             "Render sozlamalaridagi ADMIN_TOKEN qiymatini yuboring. "
             "Token tekshirilgach, yuborgan xabaringiz o‘chiriladi.\n\n"
             "Tokenni hech kimga bermang. Bekor qilish: /cancel",
@@ -163,8 +186,8 @@ def create_dispatcher() -> Dispatcher:
             InlineKeyboardButton(text="🔐 Admin panelni ochish", url=url)
         ]])
         await message.answer(
-            "✅ <b>Admin token tasdiqlandi.</b>\n\n"
-            "Quyidagi tugma orqali admin panelni oching. Havola 10 daqiqa amal qiladi.",
+            "✅ <b>ADMIN TASDIQLANDI</b>\n\n"
+            "Admin panelga kirish havolasi 10 daqiqa amal qiladi.",
             reply_markup=keyboard,
             parse_mode="HTML",
         )
