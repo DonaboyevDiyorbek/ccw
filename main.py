@@ -212,6 +212,14 @@ def get_me(authorization: str | None = Header(default=None)):
     with connect() as con: row = con.execute("SELECT id,full_name,phone,email,created_at FROM users WHERE id=?", (uid,)).fetchone()
     return dict(row)
 
+@app.get("/api/users/me/incidents")
+def my_incidents(authorization: str | None = Header(default=None)):
+    uid = current_user(authorization)
+    with connect() as con:
+        rows = con.execute("SELECT id,incident_type,status,created_at,clear_by,timer_status FROM incidents WHERE reporter_user_id=? ORDER BY created_at DESC LIMIT 200", (uid,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 @app.get("/api/users/{user_id}/incidents")
 def user_incidents(user_id: str, authorization: str | None = Header(default=None)):
     uid = current_user(authorization)
