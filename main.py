@@ -23,8 +23,11 @@ app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials
                    allow_methods=["GET", "POST", "OPTIONS"],
                    allow_headers=["Authorization", "Content-Type", "X-Admin-Token", "X-Telegram-Bot-Api-Secret-Token"])
 
-REQUIRED_EVIDENCE = {"general_video", "wheel_marks", "debris", "vehicle_front", "vehicle_rear",
-                     "vehicle_left", "vehicle_right", "damage_closeup", "driver_statement"}
+STANDARD_REQUIRED_EVIDENCE = {"general_video", "wheel_marks", "debris", "vehicle_front", "vehicle_rear",
+                              "vehicle_left", "vehicle_right", "damage_closeup", "driver_statement"}
+ROAD_BLOCK_TYPE = "Yo‘l to‘silib qolgan"
+ROAD_BLOCK_REQUIRED_EVIDENCE = {"road_block_photo"}
+REQUIRED_EVIDENCE = STANDARD_REQUIRED_EVIDENCE | ROAD_BLOCK_REQUIRED_EVIDENCE
 ALLOWED_KINDS = REQUIRED_EVIDENCE
 
 
@@ -264,9 +267,13 @@ async def upload_evidence(incident_id: str, file: UploadFile = File(...), kind: 
         incident_row = owned_incident(con, incident_id, uid)
         if incident_row["status"] != "active":
             raise HTTPException(409, "Yopilgan hodisaga yangi dalil qo‘shib bo‘lmaydi")
+        if incident_row["incident_type"] == ROAD_BLOCK_TYPE and kind != "road_block_photo":
+            raise HTTPException(422, "Yo‘l to‘silib qolgan holatda faqat bitta fotosurat dalili qabul qilinadi")
     suffix = Path(file.filename or "evidence.bin").suffix.lower()
     allowed = {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".m4v", ".webm", ".3gp"}
     if suffix not in allowed: raise HTTPException(415, "Faqat JPG, PNG, WEBP, MP4, MOV, WEBM yoki 3GP fayl qabul qilinadi")
+    if kind == "road_block_photo" and suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+        raise HTTPException(422, "Yo‘l to‘silib qolgan holatda faqat rasm yuklang")
     if kind in {"general_video", "driver_statement"} and suffix not in {".mp4", ".mov", ".m4v", ".webm", ".3gp"}: raise HTTPException(422, "Bu dalil turi uchun video yuklang")
     if kind != "general_video" and suffix in {".mp4", ".mov", ".m4v", ".webm", ".3gp"} and kind != "driver_statement":
         raise HTTPException(422, "Bu dalil turi uchun surat yuklang")
@@ -326,7 +333,8 @@ def start_timer(incident_id: str, authorization: str | None = Header(default=Non
         if incident["timer_status"] == "running":
             raise HTTPException(409, "15 daqiqalik taymer allaqachon ishga tushirilgan")
         saved = {r["kind"] for r in con.execute("SELECT DISTINCT kind FROM evidence WHERE incident_id=?", (incident_id,)).fetchall()}
-        missing = sorted(REQUIRED_EVIDENCE - saved)
+        required = ROAD_BLOCK_REQUIRED_EVIDENCE if incident["incident_type"] == ROAD_BLOCK_TYPE else STANDARD_REQUIRED_EVIDENCE
+        missing = sorted(required - saved)
         if missing: raise HTTPException(409, {"message": "Taymerdan oldin barcha majburiy dalillar serverga saqlanishi kerak", "missing_evidence": missing})
         con.execute("UPDATE incidents SET timer_started_at=?,clear_by=?,timer_status='running' WHERE id=?", (iso(started), iso(deadline), incident_id))
     return {"started_at": iso(started), "clear_by": iso(deadline), "seconds": 900}
