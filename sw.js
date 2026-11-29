@@ -1,5 +1,5 @@
-const CACHE="clearway-static-v8";
-const ASSETS=["./","./index.html","./style.css","./app.js","./config.js","./manifest.webmanifest"];
+const CACHE="clearway-static-v9";
+const ASSETS=["./","./index.html","./style.css?v=20261130-2","./app.js","./config.js","./manifest.webmanifest"];
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS))));
 self.addEventListener("activate",event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("clearway-static-")&&k!==CACHE).map(k=>caches.delete(k))))));
 self.addEventListener("fetch",event=>{
