@@ -16,6 +16,9 @@
 <script>
 const API=(window.CLEARWAY_CONFIG?.API_BASE||window.location.origin).replace(/\/$/,"");
 const $=id=>document.getElementById(id);let incidents=[];
+const params=new URLSearchParams(window.location.search);
+const telegramTicket=params.get("ticket");
+if(telegramTicket){$("token").value=telegramTicket;history.replaceState(null,"",window.location.pathname);window.addEventListener("DOMContentLoaded",()=> $("load").click());}
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 async function request(path,options={}){if(!API)throw Error("config.js ichida API_BASE manzilini belgilang");const headers=new Headers(options.headers||{});headers.set("X-Admin-Token",$("token").value);const r=await fetch(API+path,{...options,headers});if(!r.ok){let detail="";try{const x=await r.json();detail=typeof x.detail==="string"?x.detail:JSON.stringify(x.detail||"")}catch(_){}throw Error(r.status===401?"Admin token noto‘g‘ri":detail||`Server xatosi: ${r.status}`)}return r}
 async function loadWarnings(){const r=await request("/api/admin/warnings"),xs=await r.json(),root=$("warningList");root.replaceChildren();if(!xs.length)root.append(el("p","Ogohlantirishlar yo‘q","muted"));for(const w of xs){const card=el("div",undefined,"choice");card.append(el("b",w.title),el("p",w.message),el("small",`Radius: ${w.radius_km} km • Holat: ${w.active?"faol":"o‘chirilgan"}`));if(w.active){const b=el("button","O‘chirish","secondary");b.onclick=async()=>{try{await request(`/api/admin/warnings/${encodeURIComponent(w.id)}/deactivate`,{method:"POST"});await loadWarnings()}catch(e){$("status").textContent=e.message}};card.append(b)}root.append(card)}}
