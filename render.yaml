@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: clearway-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: WEBAPP_URL
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+      - key: MAX_UPLOAD_MB
+        value: "100"

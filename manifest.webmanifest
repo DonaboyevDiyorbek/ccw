@@ -1,0 +1,10 @@
+{
+  "name": "CLEARWAY — Yo‘l hodisalarini qayd etish",
+  "short_name": "CLEARWAY",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#10243a",
+  "theme_color": "#10243a",
+  "lang": "uz",
+  "description": "Yo‘l hodisalarini qayd etish va xavfsizlik ogohlantirishlari"
+}
