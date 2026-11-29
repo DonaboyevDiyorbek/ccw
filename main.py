@@ -268,8 +268,12 @@ async def upload_evidence(incident_id: str, file: UploadFile = File(...), kind: 
         incident_row = owned_incident(con, incident_id, uid)
         if incident_row["status"] != "active":
             raise HTTPException(409, "Yopilgan hodisaga yangi dalil qo‘shib bo‘lmaydi")
-        if incident_row["incident_type"] == ROAD_BLOCK_TYPE and kind != "road_block_photo":
-            raise HTTPException(422, "Yo‘l to‘silib qolgan holatda faqat bitta fotosurat dalili qabul qilinadi")
+        if incident_row["incident_type"] == ROAD_BLOCK_TYPE:
+            if kind != "road_block_photo":
+                raise HTTPException(422, "Yo‘l to‘silib qolgan holatda faqat bitta fotosurat dalili qabul qilinadi")
+            existing = con.execute("SELECT 1 FROM evidence WHERE incident_id=? LIMIT 1", (incident_id,)).fetchone()
+            if existing:
+                raise HTTPException(409, "Yo‘l to‘silib qolgan holat uchun bitta rasm allaqachon saqlangan")
         if incident_row["incident_type"] == MULTI_CAR_TYPE and kind not in STANDARD_REQUIRED_EVIDENCE:
             raise HTTPException(422, "Ko‘p avtomobilli YTH uchun belgilangan foto/video dalillarini yuklang")
         if incident_row["incident_type"] not in {ROAD_BLOCK_TYPE, MULTI_CAR_TYPE}:
