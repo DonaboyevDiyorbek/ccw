@@ -66,5 +66,6 @@ def init_db():
                     con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
         con.execute("CREATE INDEX IF NOT EXISTS idx_incidents_owner ON incidents(reporter_user_id, created_at)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_incidents_active ON incidents(status, created_at)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_incidents_recent ON incidents(created_at)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_evidence_incident ON evidence(incident_id, kind)")
         con.execute("CREATE INDEX IF NOT EXISTS idx_warnings_active ON warnings(active, created_at)")
