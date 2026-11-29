@@ -566,14 +566,23 @@ def admin_deactivate_warning(warning_id: str, x_admin_token: str | None = Header
 @app.get("/api/admin/incidents")
 def admin_incidents(x_admin_token: str | None = Header(default=None)):
     require_admin(x_admin_token)
-    with connect() as con: rows = con.execute("SELECT * FROM incidents ORDER BY created_at DESC LIMIT 500").fetchall()
+    with connect() as con:
+        rows = con.execute(
+            "SELECT i.*,u.full_name AS reporter_full_name,u.phone AS reporter_phone,u.email AS reporter_email "
+            "FROM incidents i LEFT JOIN users u ON u.id=i.reporter_user_id "
+            "ORDER BY i.created_at DESC LIMIT 500"
+        ).fetchall()
     return [dict(r) for r in rows]
 
 @app.get("/api/admin/incidents/{incident_id}")
 def admin_incident(incident_id: str, x_admin_token: str | None = Header(default=None)):
     require_admin(x_admin_token)
     with connect() as con:
-        inc = con.execute("SELECT * FROM incidents WHERE id=?", (incident_id,)).fetchone()
+        inc = con.execute(
+            "SELECT i.*,u.full_name AS reporter_full_name,u.phone AS reporter_phone,u.email AS reporter_email "
+            "FROM incidents i LEFT JOIN users u ON u.id=i.reporter_user_id WHERE i.id=?",
+            (incident_id,),
+        ).fetchone()
         if not inc: raise HTTPException(404, "Hodisa topilmadi")
         ev = con.execute("SELECT id,kind,filename,note,created_at,sha256 FROM evidence WHERE incident_id=? ORDER BY id", (incident_id,)).fetchall()
         ps = con.execute("SELECT id,display_name,plate_number,status,created_at FROM participants WHERE incident_id=? ORDER BY id", (incident_id,)).fetchall()
