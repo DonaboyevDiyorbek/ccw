@@ -165,16 +165,27 @@ def register_user(payload: RegistrationCreate):
     email = payload.email.strip().lower()
     if not re.fullmatch(r"\+?[0-9]{7,15}", phone): raise HTTPException(422, "Telefon raqam formati noto‘g‘ri")
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email): raise HTTPException(422, "Email manzili noto‘g‘ri")
-    user_id = "CWU-" + uuid4().hex
-    try:
-        with connect() as con:
-            con.execute("INSERT INTO users(id,full_name,phone,email,created_at) VALUES(?,?,?,?,?)",
-                        (user_id, payload.full_name, phone, email, iso(now())))
-    except Exception as e:
-        if "unique" in str(e).lower(): raise HTTPException(409, "Bu telefon yoki email avval ro‘yxatdan o‘tgan")
-        raise
-    return {"id": user_id, "full_name": payload.full_name, "phone": phone, "email": email,
-            "created_at": iso(now()), "access_token": issue_session(user_id),
+    with connect() as con:
+        existing = con.execute("SELECT * FROM users WHERE phone=? OR email=? LIMIT 1", (phone, email)).fetchone()
+        if existing:
+            if existing["phone"] != phone or existing["email"] != email:
+                raise HTTPException(409, "Telefon yoki email boshqa hisobga biriktirilgan. Ma’lumotlarni tekshiring.")
+            user_id = existing["id"]
+            full_name = existing["full_name"]
+            created_at = existing["created_at"]
+        else:
+            user_id = "CWU-" + uuid4().hex
+            try:
+                con.execute("INSERT INTO users(id,full_name,phone,email,created_at) VALUES(?,?,?,?,?)",
+                            (user_id, payload.full_name, phone, email, iso(now())))
+            except Exception as e:
+                if "unique" in str(e).lower():
+                    raise HTTPException(409, "Telefon yoki email boshqa hisobga biriktirilgan")
+                raise
+            full_name = payload.full_name
+            created_at = iso(now())
+    return {"id": user_id, "full_name": full_name, "phone": phone, "email": email,
+            "created_at": created_at, "access_token": issue_session(user_id),
             "verification": "unverified_contact", "notice": "Telefon va email OTP orqali tasdiqlanmagan"}
 
 @app.get("/api/users/me")
@@ -199,6 +210,23 @@ def create_incident(payload: IncidentCreate, authorization: str | None = Header(
         con.execute("INSERT INTO incidents(id,incident_type,latitude,longitude,created_at,description,reporter_user_id) VALUES(?,?,?,?,?,?,?)",
                      (incident_id, payload.incident_type, payload.latitude, payload.longitude, iso(now()), payload.description, uid))
     return {"id": incident_id, "status": "active", "created_at": iso(now())}
+
+@app.get("/api/incidents/recent")
+def recent_incidents():
+    cutoff = iso(now() - timedelta(hours=2))
+    with connect() as con:
+        rows = con.execute(
+            "SELECT id,incident_type,latitude,longitude,created_at,status FROM incidents "
+            "WHERE created_at>=? ORDER BY created_at DESC LIMIT 1000",
+            (cutoff,),
+        ).fetchall()
+    return [{
+        "id": r["id"], "incident_type": r["incident_type"],
+        "latitude": round(r["latitude"], 4) if r["latitude"] is not None else None,
+        "longitude": round(r["longitude"], 4) if r["longitude"] is not None else None,
+        "created_at": r["created_at"], "status": r["status"],
+    } for r in rows]
+
 
 @app.get("/api/incidents/active")
 def active_incidents():
